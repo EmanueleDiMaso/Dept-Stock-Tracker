@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dept Stock — Supply Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F5F7F7; --surface:#FFFFFF; --ink:#1F2933; --ink-soft:#5B6B72;
+    --line:#E1E7E7; --teal:#2B6E6E; --teal-soft:#E4EFEE;
+    --amber:#C9791C; --amber-soft:#FBF0E1; --clay:#B8544A; --clay-soft:#F8E6E4;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:640px;margin:0 auto;padding:20px 16px 100px;}
+  header{padding:8px 2px 20px;}
+  .eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--teal);font-weight:600;margin-bottom:6px;}
+  h1{font-family:'Space Grotesk',sans-serif;font-size:26px;font-weight:700;margin:0 0 4px;letter-spacing:-.01em;}
+  .sub{color:var(--ink-soft);font-size:14px;margin:0;}
+  .summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0 22px;}
+  .summary .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 10px;text-align:center;}
+  .summary .num{font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;line-height:1;}
+  .summary .lbl{font-size:11px;color:var(--ink-soft);margin-top:4px;}
+  .summary .card.crit .num{color:var(--clay);} .summary .card.low .num{color:var(--amber);} .summary .card.ok .num{color:var(--teal);}
+  .item{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 14px 12px;margin-bottom:12px;}
+  .item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+  .item-name{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:16px;}
+  .item-meta{font-size:12.5px;color:var(--ink-soft);margin-top:2px;}
+  .badge{font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;white-space:nowrap;}
+  .badge.ok{background:var(--teal-soft);color:var(--teal);} .badge.low{background:var(--amber-soft);color:var(--amber);}
+  .badge.crit{background:var(--clay-soft);color:var(--clay);} .badge.none{background:#EEF0F0;color:var(--ink-soft);}
+  .bar-track{height:6px;background:#EEF2F2;border-radius:4px;margin:10px 0 8px;overflow:hidden;}
+  .bar-fill{height:100%;border-radius:4px;transition:width .3s ease;}
+  .bar-fill.ok{background:var(--teal);} .bar-fill.low{background:var(--amber);} .bar-fill.crit{background:var(--clay);} .bar-fill.none{background:#C9D1D1;}
+  .item-actions{display:flex;gap:8px;margin-top:10px;}
+  button{font-family:'Inter',sans-serif;cursor:pointer;border:none;}
+  .btn{flex:1;padding:9px 8px;border-radius:9px;font-size:13px;font-weight:600;}
+  .btn.use{background:var(--teal);color:#fff;} .btn.restock{background:var(--teal-soft);color:var(--teal);}
+  .btn.icon{flex:none;background:transparent;color:var(--ink-soft);font-size:13px;padding:9px 6px;}
+  .add-bar{display:flex;gap:8px;margin:18px 0 6px;}
+  .add-bar input{flex:1;padding:12px 14px;border-radius:var(--radius);border:1px solid var(--line);font-family:'Inter',sans-serif;font-size:14px;background:var(--surface);}
+  .add-bar button{background:var(--ink);color:#fff;padding:0 18px;border-radius:var(--radius);font-weight:600;font-size:14px;}
+  .empty{text-align:center;color:var(--ink-soft);font-size:14px;padding:40px 10px;}
+  .modal-bg{position:fixed;inset:0;background:rgba(31,41,51,.4);display:none;align-items:flex-end;justify-content:center;z-index:10;}
+  .modal-bg.show{display:flex;}
+  .modal{background:var(--surface);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:22px 20px 28px;}
+  .modal h3{font-family:'Space Grotesk',sans-serif;margin:0 0 4px;font-size:18px;}
+  .modal p{color:var(--ink-soft);font-size:13px;margin:0 0 16px;}
+  .modal label{font-size:12.5px;font-weight:600;color:var(--ink-soft);display:block;margin:12px 0 6px;}
+  .modal input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);font-size:15px;font-family:'Inter',sans-serif;}
+  .modal-actions{display:flex;gap:10px;margin-top:20px;}
+  .modal-actions button{flex:1;padding:12px;border-radius:10px;font-weight:600;font-size:14px;}
+  .modal-actions .confirm{background:var(--ink);color:#fff;} .modal-actions .cancel{background:#EEF0F0;color:var(--ink-soft);}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(10px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;opacity:0;transition:all .25s ease;pointer-events:none;z-index:20;}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  .status-line{font-size:12px;color:var(--ink-soft);text-align:center;margin-top:18px;}
+  .room-tabs{display:flex;gap:8px;margin-bottom:14px;overflow-x:auto;padding-bottom:2px;}
+  .room-tab{flex:none;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;background:var(--surface);border:1px solid var(--line);color:var(--ink-soft);cursor:pointer;}
+  .room-tab.active{background:var(--ink);color:#fff;border-color:var(--ink);}
+  .room-badge{font-size:10.5px;font-weight:600;color:var(--teal);background:var(--teal-soft);padding:2px 8px;border-radius:999px;display:inline-block;margin-top:4px;}
+  .add-bar select{padding:12px 10px;border-radius:var(--radius);border:1px solid var(--line);font-family:'Inter',sans-serif;font-size:13px;background:var(--surface);color:var(--ink);}
+  .setup-banner{background:var(--clay-soft);color:var(--clay);border-radius:var(--radius);padding:14px 16px;font-size:13px;margin-bottom:18px;line-height:1.5;display:none;}
+  .setup-banner.show{display:block;}
+  .setup-banner code{background:rgba(0,0,0,.06);padding:1px 5px;border-radius:4px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Neurophysiology · Supply Tracker</div>
+    <h1>Department Stock</h1>
+    <p class="sub">Log usage as you go — it learns your average pace and flags what's about to run out.</p>
+    <p class="sub" style="margin-top:4px;color:var(--teal);font-weight:600;">Shared live with everyone who opens this link.</p>
+  </header>
+
+  <div id="setupBanner" class="setup-banner">
+    ⚠️ Firebase isn't configured yet. Open this file, find <code>firebaseConfig</code> near the bottom of the script, and paste in your project's config values. See the setup guide provided alongside this file.
+  </div>
+
+  <div class="summary">
+    <div class="card ok"><div class="num" id="sumOk">–</div><div class="lbl">Stocked</div></div>
+    <div class="card low"><div class="num" id="sumLow">–</div><div class="lbl">Running low</div></div>
+    <div class="card crit"><div class="num" id="sumCrit">–</div><div class="lbl">Critical</div></div>
+  </div>
+
+  <div class="room-tabs" id="roomTabs"></div>
+
+  <div id="itemList"></div>
+
+  <div class="add-bar">
+    <input id="newItemName" placeholder="Add an item (e.g. Gauze swabs)" />
+    <select id="newItemRoom"></select>
+    <button onclick="addItem()">Add</button>
+  </div>
+
+  <div class="status-line" id="statusLine"></div>
+</div>
+
+<div class="modal-bg" id="modalBg"><div class="modal" id="modalBody"></div></div>
+<div class="toast" id="toast"></div>
+
+<!-- Firebase SDKs (compat build — simplest to use with no build tools) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<script>
+/* =========================================================
+   1) PASTE YOUR FIREBASE CONFIG HERE
+   Get this from: Firebase Console → Project Settings → General
+   → "Your apps" → Web app → SDK setup and configuration
+   ========================================================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyCnrcIwp6g0RDxLjXVIgDfDdfXCz_KAgqA",
+  authDomain: "neurophysiology-stock.firebaseapp.com",
+  projectId: "neurophysiology-stock",
+  storageBucket: "neurophysiology-stock.firebasestorage.app",
+  messagingSenderId: "947130894773",
+  appId: "1:947130894773:web:d8635adb265001df54f1fc"
+};
+/* ========================================================= */
+
+let db = null;
+let docRef = null;
+let items = [];
+let firebaseReady = false;
+let activeRoom = 'All';
+
+const ROOMS = ['Room 1', 'Room 2', 'Room 3'];
+
+const DEFAULT_ITEMS = [
+  { name: 'EEG paste', unit: 'tubs', room: 'Room 1' },
+  { name: 'Couch roll', unit: 'rolls', room: 'Room 1' },
+  { name: 'Tissues', unit: 'boxes', room: 'Room 2' },
+  { name: 'Needles', unit: 'packs', room: 'Room 2' },
+];
+
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function newItem(name, unit, room){
+  return { id: uid(), name, unit: unit || 'units', room: room || ROOMS[0], stock: 0, log: [], createdAt: new Date().toISOString() };
+}
+
+function renderRoomTabs(){
+  const wrap = document.getElementById('roomTabs');
+  const tabs = ['All', ...ROOMS];
+  wrap.innerHTML = tabs.map(r =>
+    `<button class="room-tab ${activeRoom===r?'active':''}" onclick="setRoomFilter('${r}')">${r}</button>`
+  ).join('');
+  const sel = document.getElementById('newItemRoom');
+  if(sel && !sel.dataset.built){
+    sel.innerHTML = ROOMS.map(r => `<option value="${r}">${r}</option>`).join('');
+    sel.dataset.built = '1';
+  }
+}
+function setRoomFilter(room){
+  activeRoom = room;
+  renderRoomTabs();
+  render();
+}
+
+function initFirebase(){
+  const isConfigured = firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('PASTE_');
+  if(!isConfigured){
+    document.getElementById('setupBanner').classList.add('show');
+    // fall back to local-only demo mode so the page still works before setup
+    items = DEFAULT_ITEMS.map(d => newItem(d.name, d.unit, d.room));
+    renderRoomTabs();
+    render();
+    return;
+  }
+  try{
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.firestore();
+    docRef = db.collection('deptStock').doc('items');
+    firebaseReady = true;
+    listenForChanges();
+  }catch(e){
+    document.getElementById('statusLine').textContent = 'Could not connect to Firebase — check your config values.';
+    console.error(e);
+  }
+}
+
+function listenForChanges(){
+  docRef.onSnapshot(async (snap) => {
+    if(snap.exists && snap.data().items){
+      items = JSON.parse(snap.data().items);
+    } else {
+      items = DEFAULT_ITEMS.map(d => newItem(d.name, d.unit, d.room));
+      await saveItems();
+    }
+    renderRoomTabs();
+    render();
+  }, (err) => {
+    document.getElementById('statusLine').textContent = 'Connection issue — check your Firestore rules and internet connection.';
+    console.error(err);
+  });
+}
+
+async function saveItems(){
+  if(!firebaseReady){ render(); return; } // demo mode, local only
+  try{
+    await docRef.set({ items: JSON.stringify(items), updatedAt: new Date().toISOString() });
+  }catch(e){
+    showToast('Save failed — check your connection');
+    console.error(e);
+  }
+}
+
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(showToast._h);
+  showToast._h = setTimeout(()=> t.classList.remove('show'), 1800);
+}
+
+function avgDailyUsage(item){
+  if(!item.log.length) return null;
+  const now = Date.now(), windowDays = 30;
+  const windowStart = now - windowDays*24*60*60*1000;
+  const relevant = item.log.filter(l => new Date(l.date).getTime() >= windowStart);
+  if(!relevant.length) return null;
+  const total = relevant.reduce((s,l)=> s+l.qty, 0);
+  const earliest = Math.min(...relevant.map(l=> new Date(l.date).getTime()));
+  const daysSpan = Math.max(1, (now - earliest) / (24*60*60*1000));
+  return total / daysSpan;
+}
+function daysRemaining(item){
+  const avg = avgDailyUsage(item);
+  if(avg === null || avg <= 0) return null;
+  return item.stock / avg;
+}
+function statusFor(item){
+  const dr = daysRemaining(item);
+  if(dr === null) return 'none';
+  if(dr < 3) return 'crit';
+  if(dr < 7) return 'low';
+  return 'ok';
+}
+
+function render(){
+  const list = document.getElementById('itemList');
+  const visible = activeRoom === 'All' ? items : items.filter(i => i.room === activeRoom);
+  list.innerHTML = visible.length ? visible.map(itemRowHtml).join('') : '<div class="empty">No items in this room yet.</div>';
+  const counts = {ok:0, low:0, crit:0};
+  visible.forEach(i => { const s = statusFor(i); if(counts[s]!==undefined) counts[s]++; });
+  document.getElementById('sumOk').textContent = counts.ok;
+  document.getElementById('sumLow').textContent = counts.low;
+  document.getElementById('sumCrit').textContent = counts.crit;
+}
+
+function itemRowHtml(item){
+  const status = statusFor(item);
+  const dr = daysRemaining(item);
+  const avg = avgDailyUsage(item);
+  const badgeLabel = status === 'crit' ? 'Critical' : status === 'low' ? 'Low' : status === 'ok' ? 'Stocked' : 'No data';
+  const badgeText = status === 'none' ? '' : ` · ~${Math.round(dr)}d left`;
+  const pct = status === 'none' ? 100 : Math.max(6, Math.min(100, Math.round((dr/21)*100)));
+  const avgText = avg ? `avg ${avg.toFixed(2)}/day` : 'log usage to start tracking pace';
+  return `
+    <div class="item">
+      <div class="item-top">
+        <div>
+          <div class="item-name">${escapeHtml(item.name)}</div>
+          <div class="item-meta">${item.stock} ${escapeHtml(item.unit)} in stock · ${avgText}</div>
+          <span class="room-badge">${escapeHtml(item.room || 'Room 1')}</span>
+        </div>
+        <span class="badge ${status}">${badgeLabel}${badgeText}</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill ${status}" style="width:${pct}%"></div></div>
+      <div class="item-actions">
+        <button class="btn use" onclick="openLogModal('${item.id}','use')">Log use</button>
+        <button class="btn restock" onclick="openLogModal('${item.id}','restock')">Restock</button>
+        <button class="btn icon" onclick="deleteItem('${item.id}')">Remove</button>
+      </div>
+    </div>`;
+}
+
+function escapeHtml(s){ return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function addItem(){
+  const input = document.getElementById('newItemName');
+  const roomSel = document.getElementById('newItemRoom');
+  const name = input.value.trim();
+  if(!name) return;
+  items.push(newItem(name, 'units', roomSel ? roomSel.value : ROOMS[0]));
+  input.value = '';
+  await saveItems();
+  if(!firebaseReady) render();
+  showToast('Item added');
+}
+async function deleteItem(id){
+  items = items.filter(i => i.id !== id);
+  await saveItems();
+  if(!firebaseReady) render();
+  showToast('Item removed');
+}
+function openLogModal(id, mode){
+  const item = items.find(i => i.id === id);
+  if(!item) return;
+  const bg = document.getElementById('modalBg');
+  const body = document.getElementById('modalBody');
+  const title = mode === 'use' ? 'Log usage' : 'Restock';
+  const desc = mode === 'use' ? `How many ${item.unit} of "${item.name}" were used?` : `How many ${item.unit} of "${item.name}" arrived?`;
+  body.innerHTML = `
+    <h3>${title}</h3><p>${desc}</p>
+    <label>Quantity</label>
+    <input type="number" min="0" step="1" id="qtyInput" placeholder="e.g. 2" />
+    <div class="modal-actions">
+      <button class="cancel" onclick="closeModal()">Cancel</button>
+      <button class="confirm" onclick="confirmLog('${id}','${mode}')">${title}</button>
+    </div>`;
+  bg.classList.add('show');
+  setTimeout(()=> document.getElementById('qtyInput').focus(), 50);
+}
+function closeModal(){ document.getElementById('modalBg').classList.remove('show'); }
+async function confirmLog(id, mode){
+  const item = items.find(i => i.id === id);
+  const val = parseFloat(document.getElementById('qtyInput').value);
+  if(!item || isNaN(val) || val <= 0){ closeModal(); return; }
+  if(mode === 'use'){
+    item.stock = Math.max(0, item.stock - val);
+    item.log.push({ date: new Date().toISOString(), qty: val });
+  } else {
+    item.stock = item.stock + val;
+  }
+  closeModal();
+  await saveItems();
+  if(!firebaseReady) render();
+  showToast(mode === 'use' ? 'Usage logged' : 'Restock recorded');
+}
+
+document.getElementById('modalBg').addEventListener('click', (e)=>{ if(e.target.id === 'modalBg') closeModal(); });
+document.getElementById('newItemName').addEventListener('keydown', (e)=>{ if(e.key === 'Enter') addItem(); });
+
+initFirebase();
+</script>
+</body>
+</html>
