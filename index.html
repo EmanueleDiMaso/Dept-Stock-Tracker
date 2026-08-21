@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -62,6 +63,13 @@
   .room-tab.active{background:var(--ink);color:#fff;border-color:var(--ink);}
   .room-badge{font-size:10.5px;font-weight:600;color:var(--teal);background:var(--teal-soft);padding:2px 8px;border-radius:999px;display:inline-block;margin-top:4px;}
   .add-bar select{padding:12px 10px;border-radius:var(--radius);border:1px solid var(--line);font-family:'Inter',sans-serif;font-size:13px;background:var(--surface);color:var(--ink);}
+  .room-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+  .room-chip{font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;white-space:nowrap;}
+  .room-chip.ok{background:var(--teal-soft);color:var(--teal);}
+  .room-chip.low{background:var(--amber-soft);color:var(--amber);}
+  .room-chip.crit{background:var(--clay-soft);color:var(--clay);}
+  .room-chip.none{background:#EEF0F0;color:var(--ink-soft);}
+  .all-hint{font-size:12px;color:var(--ink-soft);margin-top:10px;font-style:italic;}
   .setup-banner{background:var(--clay-soft);color:var(--clay);border-radius:var(--radius);padding:14px 16px;font-size:13px;margin-bottom:18px;line-height:1.5;display:none;}
   .setup-banner.show{display:block;}
   .setup-banner code{background:rgba(0,0,0,.06);padding:1px 5px;border-radius:4px;}
@@ -177,7 +185,10 @@ function initFirebase(){
     firebaseReady = true;
     listenForChanges();
   }catch(e){
-    document.getElementById('statusLine').textContent = 'Could not connect to Firebase — check your config values.';
+    document.getElementById('statusLine').textContent = 'Could not connect live — showing a local demo view instead.';
+    items = DEFAULT_ITEMS.map(d => newItem(d.name, d.unit, d.room));
+    renderRoomTabs();
+    render();
     console.error(e);
   }
 }
@@ -241,13 +252,54 @@ function statusFor(item){
 
 function render(){
   const list = document.getElementById('itemList');
-  const visible = activeRoom === 'All' ? items : items.filter(i => i.room === activeRoom);
-  list.innerHTML = visible.length ? visible.map(itemRowHtml).join('') : '<div class="empty">No items in this room yet.</div>';
   const counts = {ok:0, low:0, crit:0};
-  visible.forEach(i => { const s = statusFor(i); if(counts[s]!==undefined) counts[s]++; });
+
+  if(activeRoom === 'All'){
+    items.forEach(i => { const s = statusFor(i); if(counts[s]!==undefined) counts[s]++; });
+    list.innerHTML = items.length ? groupedAllHtml() : '<div class="empty">No items yet — add your first one below.</div>';
+  } else {
+    const visible = items.filter(i => i.room === activeRoom);
+    visible.forEach(i => { const s = statusFor(i); if(counts[s]!==undefined) counts[s]++; });
+    list.innerHTML = visible.length ? visible.map(itemRowHtml).join('') : '<div class="empty">No items in this room yet.</div>';
+  }
+
   document.getElementById('sumOk').textContent = counts.ok;
   document.getElementById('sumLow').textContent = counts.low;
   document.getElementById('sumCrit').textContent = counts.crit;
+}
+
+function groupedAllHtml(){
+  const groups = {};
+  items.forEach(item => {
+    const key = item.name.trim().toLowerCase();
+    if(!groups[key]) groups[key] = { name: item.name, unit: item.unit, entries: [] };
+    groups[key].entries.push(item);
+  });
+  return Object.values(groups).map(g => {
+    const totalStock = g.entries.reduce((s,e)=> s + e.stock, 0);
+    const restockDates = g.entries.map(e => e.lastRestock).filter(Boolean).map(d => new Date(d).getTime());
+    const mostRecentRestock = restockDates.length ? new Date(Math.max(...restockDates)).toISOString() : null;
+    const chips = g.entries.map(e => {
+      const status = statusFor(e);
+      const dr = daysRemaining(e);
+      const label = status === 'none' ? `${escapeHtml(e.room)}: no data`
+        : `${escapeHtml(e.room)}: ~${Math.round(dr)}d`;
+      return `<span class="room-chip ${status}">${label}</span>`;
+    }).join('');
+    const roomCount = g.entries.length;
+    return `
+      <div class="item">
+        <div class="item-top">
+          <div>
+            <div class="item-name">${escapeHtml(g.name)}</div>
+            <div class="item-meta">${totalStock} ${escapeHtml(g.unit)} total across ${roomCount} room${roomCount>1?'s':''}</div>
+            <div class="item-meta">Last restocked (any room): ${formatRelativeDate(mostRecentRestock)}</div>
+          </div>
+        </div>
+        <div class="room-chips">${chips}</div>
+        <div class="all-hint">Switch to a room tab above to log usage or restock</div>
+      </div>`;
+  }).join('');
 }
 
 function itemRowHtml(item){
@@ -264,6 +316,7 @@ function itemRowHtml(item){
         <div>
           <div class="item-name">${escapeHtml(item.name)}</div>
           <div class="item-meta">${item.stock} ${escapeHtml(item.unit)} in stock · ${avgText}</div>
+          <div class="item-meta">Last restocked: ${formatRelativeDate(item.lastRestock)}</div>
           <span class="room-badge">${escapeHtml(item.room || 'Room 1')}</span>
         </div>
         <span class="badge ${status}">${badgeLabel}${badgeText}</span>
@@ -278,6 +331,20 @@ function itemRowHtml(item){
 }
 
 function escapeHtml(s){ return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function formatRelativeDate(iso){
+  if(!iso) return 'Never';
+  const then = new Date(iso).getTime();
+  const now = Date.now();
+  const diffDays = Math.floor((now - then) / (24*60*60*1000));
+  if(diffDays <= 0) return 'Today';
+  if(diffDays === 1) return 'Yesterday';
+  if(diffDays < 14) return `${diffDays} days ago`;
+  const diffWeeks = Math.floor(diffDays / 7);
+  if(diffWeeks < 8) return `${diffWeeks} weeks ago`;
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-GB', { day:'numeric', month:'short' });
+}
 
 async function addItem(){
   const input = document.getElementById('newItemName');
@@ -324,6 +391,7 @@ async function confirmLog(id, mode){
     item.log.push({ date: new Date().toISOString(), qty: val });
   } else {
     item.stock = item.stock + val;
+    item.lastRestock = new Date().toISOString();
   }
   closeModal();
   await saveItems();
