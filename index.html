@@ -201,7 +201,7 @@ const DEFAULT_ITEMS = [
 
 function uid(){ return Math.random().toString(36).slice(2,10); }
 function newItem(name, unit, room){
-  return { id: uid(), name, unit: unit || 'units', room: room || ROOMS[0], stock: 0, log: [], createdAt: new Date().toISOString() };
+  return { id: uid(), name, unit: unit || 'units', room: room || ROOMS[0], stock: 0, log: [], manualRate: null, createdAt: new Date().toISOString() };
 }
 
 function renderRoomTabs(){
@@ -284,7 +284,14 @@ function showToast(msg){
   showToast._h = setTimeout(()=> t.classList.remove('show'), 1800);
 }
 
+function daysPerUnit(unit){
+  return unit === 'day' ? 1 : unit === 'week' ? 7 : 30;
+}
+
 function avgDailyUsage(item){
+  if(item.manualRate && item.manualRate.qty > 0){
+    return item.manualRate.qty / daysPerUnit(item.manualRate.unit);
+  }
   if(!item.log.length) return null;
   const now = Date.now(), windowDays = 30;
   const windowStart = now - windowDays*24*60*60*1000;
@@ -380,7 +387,10 @@ function itemRowHtml(item){
   const badgeLabel = status === 'crit' ? 'Critical' : status === 'low' ? 'Low' : status === 'ok' ? 'Stocked' : 'No data';
   const badgeText = status === 'none' ? '' : ` · ~${Math.round(dr)}d left`;
   const pct = status === 'none' ? 100 : Math.max(6, Math.min(100, Math.round((dr/21)*100)));
-  const avgText = avg !== null ? formatAvgUsage(avg) : 'log usage to start tracking pace';
+  const isManual = item.manualRate && item.manualRate.qty > 0;
+  const avgText = avg !== null
+    ? formatAvgUsage(avg) + (isManual ? ' (set)' : '')
+    : 'log usage, or set a rate below';
   return `
     <div class="item">
       <div class="item-top">
@@ -398,6 +408,7 @@ function itemRowHtml(item){
         <button class="btn restock" onclick="openLogModal('${item.id}','restock')">Restock</button>
       </div>
       <div class="item-actions" style="margin-top:6px;">
+        <button class="btn icon" onclick="openRateModal('${item.id}')" style="flex:1;background:#EEF0F0;color:var(--ink-soft);">Set rate</button>
         <button class="btn icon" onclick="openAdjustModal('${item.id}')" style="flex:1;background:#EEF0F0;color:var(--ink-soft);">Fix a mistake</button>
         <button class="btn icon" onclick="deleteItem('${item.id}')">Remove</button>
       </div>
@@ -520,6 +531,55 @@ async function saveItemCode(key, value){
   itemCodes[key] = value.trim();
   await saveItems();
   showToast('Code saved');
+}
+
+function openRateModal(id){
+  const item = items.find(i => i.id === id);
+  if(!item) return;
+  const bg = document.getElementById('modalBg');
+  const body = document.getElementById('modalBody');
+  const current = item.manualRate || { qty: 1, unit: 'week' };
+  body.innerHTML = `
+    <h3>Set expected usage rate</h3>
+    <p>Tell it roughly how often "${item.name}" gets used in ${item.room}, instead of waiting for logged history to build up.</p>
+    <label>Quantity</label>
+    <input type="number" min="0" step="1" id="rateQty" value="${current.qty}" />
+    <label>Per</label>
+    <select id="rateUnit" style="width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);font-size:15px;font-family:'Inter',sans-serif;">
+      <option value="day" ${current.unit==='day'?'selected':''}>Day</option>
+      <option value="week" ${current.unit==='week'?'selected':''}>Week</option>
+      <option value="month" ${current.unit==='month'?'selected':''}>Month</option>
+    </select>
+    <div class="modal-actions">
+      <button class="cancel" onclick="closeModal()">Cancel</button>
+      <button class="confirm" onclick="confirmRate('${id}')">Save rate</button>
+    </div>
+    ${item.manualRate ? `<div class="modal-actions"><button class="cancel" style="flex:1;" onclick="clearRate('${id}')">Clear — use logged average instead</button></div>` : ''}
+  `;
+  bg.classList.add('show');
+  setTimeout(()=> document.getElementById('rateQty').focus(), 50);
+}
+
+async function confirmRate(id){
+  const item = items.find(i => i.id === id);
+  const qty = parseFloat(document.getElementById('rateQty').value);
+  const unit = document.getElementById('rateUnit').value;
+  if(!item || isNaN(qty) || qty <= 0){ closeModal(); return; }
+  item.manualRate = { qty, unit };
+  closeModal();
+  await saveItems();
+  if(!firebaseReady) render();
+  showToast('Usage rate set');
+}
+
+async function clearRate(id){
+  const item = items.find(i => i.id === id);
+  if(!item) return;
+  item.manualRate = null;
+  closeModal();
+  await saveItems();
+  if(!firebaseReady) render();
+  showToast('Back to logged average');
 }
 
 function openLogModal(id, mode){
