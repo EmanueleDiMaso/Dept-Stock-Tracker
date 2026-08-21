@@ -70,6 +70,49 @@
   .room-chip.crit{background:var(--clay-soft);color:var(--clay);}
   .room-chip.none{background:#EEF0F0;color:var(--ink-soft);}
   .all-hint{font-size:12px;color:var(--ink-soft);margin-top:10px;font-style:italic;}
+  .catalogue-btn{
+    position:fixed;top:16px;left:16px;z-index:5;
+    background:var(--ink);color:#fff;border-radius:999px;
+    padding:9px 16px;font-size:13px;font-weight:600;
+    box-shadow:0 2px 8px rgba(0,0,0,.15);
+  }
+  .catalogue-overlay{
+    position:fixed;inset:0;background:rgba(31,41,51,.35);
+    display:none;z-index:15;
+  }
+  .catalogue-overlay.show{display:block;}
+  .catalogue-panel{
+    position:fixed;top:0;left:0;bottom:0;
+    width:88%;max-width:380px;
+    background:var(--surface);
+    box-shadow:4px 0 20px rgba(0,0,0,.15);
+    transform:translateX(-100%);
+    transition:transform .25s ease;
+    z-index:16;
+    display:flex;flex-direction:column;
+  }
+  .catalogue-panel.show{transform:translateX(0);}
+  .cat-header{
+    padding:18px 16px 14px;
+    border-bottom:1px solid var(--line);
+    display:flex;justify-content:space-between;align-items:center;
+  }
+  .cat-header h2{
+    font-family:'Space Grotesk',sans-serif;font-size:17px;margin:0;
+  }
+  .cat-close{background:#EEF0F0;border-radius:999px;width:30px;height:30px;font-size:15px;color:var(--ink-soft);}
+  .cat-list{flex:1;overflow-y:auto;padding:12px 14px 30px;}
+  .cat-row{
+    padding:12px 0;border-bottom:1px solid var(--line);
+  }
+  .cat-name{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:14.5px;margin-bottom:6px;}
+  .cat-rooms{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;}
+  .cat-code-row{display:flex;align-items:center;gap:8px;}
+  .cat-code-row label{font-size:11.5px;color:var(--ink-soft);white-space:nowrap;}
+  .cat-code-row input{
+    flex:1;padding:7px 9px;border-radius:8px;border:1px solid var(--line);
+    font-size:13px;font-family:'Inter',sans-serif;
+  }
   .setup-banner{background:var(--clay-soft);color:var(--clay);border-radius:var(--radius);padding:14px 16px;font-size:13px;margin-bottom:18px;line-height:1.5;display:none;}
   .setup-banner.show{display:block;}
   .setup-banner code{background:rgba(0,0,0,.06);padding:1px 5px;border-radius:4px;}
@@ -107,6 +150,17 @@
   <div class="status-line" id="statusLine"></div>
 </div>
 
+<button class="catalogue-btn" onclick="openCatalogue()">📋 Catalogue</button>
+
+<div class="catalogue-overlay" id="catOverlay" onclick="closeCatalogue()"></div>
+<div class="catalogue-panel" id="catPanel">
+  <div class="cat-header">
+    <h2>Item Catalogue</h2>
+    <button class="cat-close" onclick="closeCatalogue()">✕</button>
+  </div>
+  <div class="cat-list" id="catList"></div>
+</div>
+
 <div class="modal-bg" id="modalBg"><div class="modal" id="modalBody"></div></div>
 <div class="toast" id="toast"></div>
 
@@ -133,6 +187,7 @@ const firebaseConfig = {
 let db = null;
 let docRef = null;
 let items = [];
+let itemCodes = {};
 let firebaseReady = false;
 let activeRoom = 'All';
 
@@ -176,6 +231,7 @@ function initFirebase(){
     items = DEFAULT_ITEMS.map(d => newItem(d.name, d.unit, d.room));
     renderRoomTabs();
     render();
+    renderCatalogue();
     return;
   }
   try{
@@ -197,12 +253,15 @@ function listenForChanges(){
   docRef.onSnapshot(async (snap) => {
     if(snap.exists && snap.data().items){
       items = JSON.parse(snap.data().items);
+      itemCodes = snap.data().codes ? JSON.parse(snap.data().codes) : {};
     } else {
       items = DEFAULT_ITEMS.map(d => newItem(d.name, d.unit, d.room));
+      itemCodes = {};
       await saveItems();
     }
     renderRoomTabs();
     render();
+    renderCatalogue();
   }, (err) => {
     document.getElementById('statusLine').textContent = 'Connection issue — check your Firestore rules and internet connection.';
     console.error(err);
@@ -210,9 +269,9 @@ function listenForChanges(){
 }
 
 async function saveItems(){
-  if(!firebaseReady){ render(); return; } // demo mode, local only
+  if(!firebaseReady){ render(); renderCatalogue(); return; } // demo mode, local only
   try{
-    await docRef.set({ items: JSON.stringify(items), updatedAt: new Date().toISOString() });
+    await docRef.set({ items: JSON.stringify(items), codes: JSON.stringify(itemCodes), updatedAt: new Date().toISOString() });
   }catch(e){
     showToast('Save failed — check your connection');
     console.error(e);
@@ -357,13 +416,13 @@ async function addItem(){
   items.push(newItem(name, 'units', roomSel ? roomSel.value : ROOMS[0]));
   input.value = '';
   await saveItems();
-  if(!firebaseReady) render();
+  if(!firebaseReady){ render(); renderCatalogue(); }
   showToast('Item added');
 }
 async function deleteItem(id){
   items = items.filter(i => i.id !== id);
   await saveItems();
-  if(!firebaseReady) render();
+  if(!firebaseReady){ render(); renderCatalogue(); }
   showToast('Item removed');
 }
 function openAdjustModal(id){
@@ -396,6 +455,59 @@ async function confirmAdjust(id){
   await saveItems();
   if(!firebaseReady) render();
   showToast('Stock corrected');
+}
+
+function openCatalogue(){
+  renderCatalogue();
+  document.getElementById('catOverlay').classList.add('show');
+  document.getElementById('catPanel').classList.add('show');
+}
+function closeCatalogue(){
+  document.getElementById('catOverlay').classList.remove('show');
+  document.getElementById('catPanel').classList.remove('show');
+}
+function jumpToRoomFromCatalogue(room){
+  setRoomFilter(room);
+  closeCatalogue();
+}
+
+function renderCatalogue(){
+  const list = document.getElementById('catList');
+  if(!list) return;
+  if(!items.length){
+    list.innerHTML = '<div class="empty">No items yet.</div>';
+    return;
+  }
+  const groups = {};
+  items.forEach(item => {
+    const key = item.name.trim().toLowerCase();
+    if(!groups[key]) groups[key] = { name: item.name, rooms: [] };
+    groups[key].rooms.push(item.room);
+  });
+  const sortedKeys = Object.keys(groups).sort((a,b)=> a.localeCompare(b));
+  list.innerHTML = sortedKeys.map(key => {
+    const g = groups[key];
+    const roomLinks = g.rooms.map(r =>
+      `<span class="room-chip ok" style="cursor:pointer;" onclick="jumpToRoomFromCatalogue('${r}')">${escapeHtml(r)}</span>`
+    ).join('');
+    const codeVal = itemCodes[key] || '';
+    return `
+      <div class="cat-row">
+        <div class="cat-name">${escapeHtml(g.name)}</div>
+        <div class="cat-rooms">${roomLinks}</div>
+        <div class="cat-code-row">
+          <label>Order code</label>
+          <input type="text" value="${escapeHtml(codeVal)}" placeholder="e.g. SKU-1234"
+            onchange="saveItemCode('${key}', this.value)" />
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function saveItemCode(key, value){
+  itemCodes[key] = value.trim();
+  await saveItems();
+  showToast('Code saved');
 }
 
 function openLogModal(id, mode){
