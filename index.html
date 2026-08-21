@@ -284,7 +284,7 @@ function groupedAllHtml(){
       const dr = daysRemaining(e);
       const label = status === 'none' ? `${escapeHtml(e.room)}: no data`
         : `${escapeHtml(e.room)}: ~${Math.round(dr)}d`;
-      return `<span class="room-chip ${status}">${label}</span>`;
+      return `<span class="room-chip ${status}" onclick="setRoomFilter('${e.room}')" style="cursor:pointer;">${label}</span>`;
     }).join('');
     const roomCount = g.entries.length;
     return `
@@ -325,6 +325,9 @@ function itemRowHtml(item){
       <div class="item-actions">
         <button class="btn use" onclick="openLogModal('${item.id}','use')">Log use</button>
         <button class="btn restock" onclick="openLogModal('${item.id}','restock')">Restock</button>
+      </div>
+      <div class="item-actions" style="margin-top:6px;">
+        <button class="btn icon" onclick="openAdjustModal('${item.id}')" style="flex:1;background:#EEF0F0;color:var(--ink-soft);">Fix a mistake</button>
         <button class="btn icon" onclick="deleteItem('${item.id}')">Remove</button>
       </div>
     </div>`;
@@ -363,6 +366,38 @@ async function deleteItem(id){
   if(!firebaseReady) render();
   showToast('Item removed');
 }
+function openAdjustModal(id){
+  const item = items.find(i => i.id === id);
+  if(!item) return;
+  const bg = document.getElementById('modalBg');
+  const body = document.getElementById('modalBody');
+  body.innerHTML = `
+    <h3>Fix stock count</h3>
+    <p>Set the correct current stock for "${item.name}" (${item.room}). This won't count as a use or affect your average pace — it just corrects the number.</p>
+    <label>Correct quantity</label>
+    <input type="number" min="0" step="1" id="adjustInput" value="${item.stock}" />
+    <div class="modal-actions">
+      <button class="cancel" onclick="closeModal()">Cancel</button>
+      <button class="confirm" onclick="confirmAdjust('${id}')">Save correction</button>
+    </div>`;
+  bg.classList.add('show');
+  setTimeout(()=> {
+    const inp = document.getElementById('adjustInput');
+    inp.focus(); inp.select();
+  }, 50);
+}
+
+async function confirmAdjust(id){
+  const item = items.find(i => i.id === id);
+  const val = parseFloat(document.getElementById('adjustInput').value);
+  if(!item || isNaN(val) || val < 0){ closeModal(); return; }
+  item.stock = val;
+  closeModal();
+  await saveItems();
+  if(!firebaseReady) render();
+  showToast('Stock corrected');
+}
+
 function openLogModal(id, mode){
   const item = items.find(i => i.id === id);
   if(!item) return;
