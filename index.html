@@ -300,6 +300,19 @@ function daysRemaining(item){
   if(avg === null || avg <= 0) return null;
   return item.stock / avg;
 }
+function formatAvgUsage(avgDaily){
+  if(avgDaily === null) return null;
+  if(avgDaily >= 1){
+    return `avg ${avgDaily.toFixed(1)}/day`;
+  }
+  const perWeek = avgDaily * 7;
+  if(perWeek >= 1){
+    return `avg ${perWeek.toFixed(1)}/week`;
+  }
+  const perMonth = avgDaily * 30;
+  return `avg ${perMonth.toFixed(1)}/month`;
+}
+
 function statusFor(item){
   const dr = daysRemaining(item);
   if(dr === null) return 'none';
@@ -367,7 +380,7 @@ function itemRowHtml(item){
   const badgeLabel = status === 'crit' ? 'Critical' : status === 'low' ? 'Low' : status === 'ok' ? 'Stocked' : 'No data';
   const badgeText = status === 'none' ? '' : ` · ~${Math.round(dr)}d left`;
   const pct = status === 'none' ? 100 : Math.max(6, Math.min(100, Math.round((dr/21)*100)));
-  const avgText = avg ? `avg ${avg.toFixed(2)}/day` : 'log usage to start tracking pace';
+  const avgText = avg !== null ? formatAvgUsage(avg) : 'log usage to start tracking pace';
   return `
     <div class="item">
       <div class="item-top">
