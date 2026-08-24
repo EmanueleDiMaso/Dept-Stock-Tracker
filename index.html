@@ -288,19 +288,47 @@ function daysPerUnit(unit){
   return unit === 'day' ? 1 : unit === 'week' ? 7 : 30;
 }
 
-function avgDailyUsage(item){
-  if(item.manualRate && item.manualRate.qty > 0){
-    return item.manualRate.qty / daysPerUnit(item.manualRate.unit);
-  }
-  if(!item.log.length) return null;
-  const now = Date.now(), windowDays = 30;
+function computeUsage(item){
+  const now = Date.now();
+  const windowDays = 30;
   const windowStart = now - windowDays*24*60*60*1000;
   const relevant = item.log.filter(l => new Date(l.date).getTime() >= windowStart);
-  if(!relevant.length) return null;
+
+  // Auto-graduate: once there's enough real logged history, trust it over any manual estimate
+  const earliestRelevant = relevant.length ? Math.min(...relevant.map(l=> new Date(l.date).getTime())) : null;
+  const spanDays = earliestRelevant ? (now - earliestRelevant) / (24*60*60*1000) : 0;
+  const hasEnoughRealData = relevant.length >= 5 && spanDays >= 7;
+
+  if(!hasEnoughRealData && item.manualRate && item.manualRate.qty > 0){
+    return { avg: item.manualRate.qty / daysPerUnit(item.manualRate.unit), source: 'manual' };
+  }
+
+  if(!relevant.length) return { avg: null, source: 'none' };
+
+  if(hasEnoughRealData){
+    // Recency-weighted: last 14 days count more than the 15-30 day window
+    const recentStart = now - 14*24*60*60*1000;
+    const recent = relevant.filter(l => new Date(l.date).getTime() >= recentStart);
+    const older = relevant.filter(l => new Date(l.date).getTime() < recentStart);
+    const recentTotal = recent.reduce((s,l)=> s+l.qty, 0);
+    const olderTotal = older.reduce((s,l)=> s+l.qty, 0);
+    const recentSpan = recent.length ? Math.max(1, (now - Math.min(...recent.map(l=>new Date(l.date).getTime()))) / (24*60*60*1000)) : 0;
+    const olderSpan = older.length ? Math.max(1, (now - recentStart) / (24*60*60*1000) - recentSpan) : 0;
+    const recentAvg = recent.length ? recentTotal / Math.min(recentSpan, 14) : null;
+    const olderAvg = older.length ? olderTotal / Math.max(1, olderSpan) : null;
+    let weighted;
+    if(recentAvg !== null && olderAvg !== null) weighted = recentAvg*0.65 + olderAvg*0.35;
+    else weighted = recentAvg !== null ? recentAvg : olderAvg;
+    return { avg: weighted, source: 'learned' };
+  }
+
+  // Not enough data yet for full confidence — simple average as a starting estimate
   const total = relevant.reduce((s,l)=> s+l.qty, 0);
-  const earliest = Math.min(...relevant.map(l=> new Date(l.date).getTime()));
-  const daysSpan = Math.max(1, (now - earliest) / (24*60*60*1000));
-  return total / daysSpan;
+  return { avg: total / Math.max(1, spanDays), source: 'partial' };
+}
+
+function avgDailyUsage(item){
+  return computeUsage(item).avg;
 }
 function daysRemaining(item){
   const avg = avgDailyUsage(item);
@@ -383,13 +411,17 @@ function groupedAllHtml(){
 function itemRowHtml(item){
   const status = statusFor(item);
   const dr = daysRemaining(item);
-  const avg = avgDailyUsage(item);
+  const usage = computeUsage(item);
+  const avg = usage.avg;
   const badgeLabel = status === 'crit' ? 'Critical' : status === 'low' ? 'Low' : status === 'ok' ? 'Stocked' : 'No data';
   const badgeText = status === 'none' ? '' : ` · ~${Math.round(dr)}d left`;
   const pct = status === 'none' ? 100 : Math.max(6, Math.min(100, Math.round((dr/21)*100)));
-  const isManual = item.manualRate && item.manualRate.qty > 0;
+  const sourceLabel = usage.source === 'manual' ? ' (set)'
+    : usage.source === 'partial' ? ' (still learning)'
+    : usage.source === 'learned' ? ' (learned)'
+    : '';
   const avgText = avg !== null
-    ? formatAvgUsage(avg) + (isManual ? ' (set)' : '')
+    ? formatAvgUsage(avg) + sourceLabel
     : 'log usage, or set a rate below';
   return `
     <div class="item">
@@ -555,6 +587,7 @@ function openRateModal(id){
       <button class="confirm" onclick="confirmRate('${id}')">Save rate</button>
     </div>
     ${item.manualRate ? `<div class="modal-actions"><button class="cancel" style="flex:1;" onclick="clearRate('${id}')">Clear — use logged average instead</button></div>` : ''}
+    ${item.log.length ? `<div class="modal-actions"><button class="cancel" style="flex:1;color:var(--clay);" onclick="confirmResetHistory('${id}')">Reset usage history (${item.log.length} entries)</button></div>` : ''}
   `;
   bg.classList.add('show');
   setTimeout(()=> document.getElementById('rateQty').focus(), 50);
@@ -580,6 +613,30 @@ async function clearRate(id){
   await saveItems();
   if(!firebaseReady) render();
   showToast('Back to logged average');
+}
+
+function confirmResetHistory(id){
+  const item = items.find(i => i.id === id);
+  if(!item) return;
+  const bg = document.getElementById('modalBg');
+  const body = document.getElementById('modalBody');
+  body.innerHTML = `
+    <h3>Reset usage history?</h3>
+    <p>This clears all ${item.log.length} logged usage entries for "${item.name}" so the average pace starts fresh from zero. The current stock count won't change. This can't be undone.</p>
+    <div class="modal-actions">
+      <button class="cancel" onclick="closeModal()">Cancel</button>
+      <button class="confirm" style="background:var(--clay);" onclick="resetHistory('${id}')">Reset history</button>
+    </div>`;
+}
+
+async function resetHistory(id){
+  const item = items.find(i => i.id === id);
+  if(!item) return;
+  item.log = [];
+  closeModal();
+  await saveItems();
+  if(!firebaseReady) render();
+  showToast('Usage history cleared');
 }
 
 function openLogModal(id, mode){
